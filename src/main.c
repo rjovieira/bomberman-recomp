@@ -30,6 +30,7 @@
 #include <string.h>
 
 void psp_recomp_register(void);   /* generated: gen/bomberman_register.c */
+const psp_atrac_codec *bomberman_atrac_codec(void);   /* src/atrac_codec.cpp */
 
 /* setup.sh relocates and emits at this base; keep the two in step. */
 #define BASE        0x08804000u
@@ -72,6 +73,7 @@ static int load(const char *data, psp_module *m) {
     SDL_free(img);
     psp_cpu_reset();
     psp_hle_init();
+    psp_atrac_set_codec(bomberman_atrac_codec());
     psp_io_set_root(data);
     psp_recomp_register();
     /* Bring-up: BOMBERMAN_WATCH=0x... names every function that writes it. */

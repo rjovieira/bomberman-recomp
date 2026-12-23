@@ -1,7 +1,7 @@
 # bomberman-recomp: Bomberman (PSP, ULES00469) statically recompiled.
 # Run ./setup.sh <iso> first: it extracts the disc to data/ and the C to gen/.
 cmake_minimum_required(VERSION 3.16)
-project(bomberman_recomp C)
+project(bomberman_recomp C CXX)
 
 # Bomberman starts its game loop on a guest thread; inline mode stalls.
 set(PSPRECOMP_REAL_THREADS ON CACHE BOOL "" FORCE)
@@ -36,7 +36,18 @@ else()
     set_target_properties(bomberman PROPERTIES MACOSX_BUNDLE FALSE)   # a plain binary; see README
 endif()
 target_include_directories(bomberman PRIVATE ${CMAKE_SOURCE_DIR}/gen)
-target_link_libraries(bomberman PRIVATE psprecomp SDL3::SDL3)
+# ATRAC3/ATRAC3plus decoding, for the music: FFmpeg's decoders via PPSSPP,
+# LGPL 2.1+ (third_party/at3_standalone/README.md).
+file(GLOB AT3_SRC ${CMAKE_SOURCE_DIR}/third_party/at3_standalone/*.cpp)
+add_library(at3_standalone STATIC ${AT3_SRC})
+target_include_directories(at3_standalone PUBLIC ${CMAKE_SOURCE_DIR}/third_party/at3_standalone
+                                          PRIVATE ${CMAKE_SOURCE_DIR}/third_party/at3_standalone/shim)
+target_compile_features(at3_standalone PRIVATE cxx_std_17)
+if(NOT MSVC)
+    target_compile_options(at3_standalone PRIVATE -w)   # upstream code, upstream warnings
+endif()
+target_sources(bomberman PRIVATE src/atrac_codec.cpp)
+target_link_libraries(bomberman PRIVATE psprecomp SDL3::SDL3 at3_standalone)
 # Generated code: warnings are the recompiler's business, not ours. The
 # registration unit defines 35,000 thunks, past COFF's default section limit.
 if(MSVC)

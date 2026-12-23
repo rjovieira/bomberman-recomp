@@ -44,13 +44,13 @@ or JIT, just a native program built from the game's own code.
 | Windows (x64)      | MinGW-w64 GCC 12, SDL 3.4  | Boots to the title screen under Wine; not yet run on real Windows |
 | Android (arm64)    | NDK 28.2, SDL 3.4          | Plays into stages on the emulator, with touch controls       |
 
-**What works:** boot logos, title screen, menus, the world map, stages
-(movement, bombs, enemies), sound effects, keyboard, gamepad and touch input,
-and fullscreen. Saving is implemented and unit-tested, but hasn't yet been
-exercised through a full in-game save.
+**What works:** boot logos, title screen, menus, the world map, Normal Game
+stages (movement, bombs, enemies), Battle Game against CPU players, music and
+sound effects, saving and loading (save from the stage menu, then the next start
+loads it), keyboard, gamepad and touch input, and fullscreen.
 
-**What doesn't (yet):** see [Known issues](#known-issues). The biggest gaps are
-**music**, which is silent, and the opening movie, which is not played.
+**What doesn't (yet):** see [Known issues](#known-issues). The opening movie
+isn't played, and the world-map planets render as a tangle.
 
 ## Quick start
 
@@ -78,7 +78,7 @@ build\Release\bomberman.exe data
 
 | Needed for       | What                                                                   |
 |------------------|------------------------------------------------------------------------|
-| Everything       | Git, CMake ≥ 3.16, a C11 compiler (Clang, GCC or MSVC)                 |
+| Everything       | Git, CMake ≥ 3.16, a C11 and C++17 compiler (Clang, GCC or MSVC)       |
 | `setup.sh`       | A POSIX shell with `dd` and `find` (macOS, Linux, WSL)                 |
 | `setup.cmd`      | Windows 10 or 11 (uses the built-in Windows PowerShell)                |
 | SDL 3            | Used if installed (3.4 or later); otherwise CMake downloads SDL 3.4.22 and builds it |
@@ -279,6 +279,10 @@ per save.
                                          │    CPU state · 32 MB guest memory           │
                                          │    HLE firmware: threads, files, savedata,  │
                                          │    audio, display, GE (software GPU), zlib  │
+                                         │        │ ATRAC frames                       │
+                                         │        ▼                                    │
+                                         │  third_party/at3_standalone (LGPL)          │
+                                         │    ATRAC3/ATRAC3plus decoder, from FFmpeg   │
                                          └────────────────────────────────────────────┘
 ```
 
@@ -316,8 +320,9 @@ The runtime provides what the game expects from the PSP:
 | Threads            | `sceKernel*` threads, semaphores, event flags, callbacks and delays. Each guest thread is a host thread, and a single CPU "baton" lets one run at a time, as on the PSP's single core |
 | File I/O           | `disc0:` maps to `data/disc/`, and `ms0:` maps to `data/ms/`             |
 | Savedata/dialogs   | `sceUtilitySavedata*` reads and writes host files; message dialogs auto-confirm |
-| Display + GE       | A software rasteriser for the PSP's GPU display lists: transform, skinning, lighting, texturing (including CLUT, swizzle, DXT), blending, alpha/depth tests |
+| Display + GE       | A software rasteriser for the PSP's GPU display lists: transform, skinning, lighting, back-face culling, texturing (including CLUT, swizzle, DXT), blending, alpha/depth tests |
 | Audio              | `sceAudio*` PCM output, plus the SAS mixer the game uses for sound effects   |
+| ATRAC              | `sceAtrac*`: the music. The runtime parses the tracks (start, loops, end) and hands each frame to a decoder the frontend supplies through `psp_atrac_set_codec()` |
 | Misc               | zlib inflate, UMD status, system parameters (English, ✕ confirms), power and Wi-Fi stubs |
 
 ### Frontend (`src/main.c`)
@@ -336,6 +341,9 @@ The runtime provides what the game expects from the PSP:
 
   The guest's vblank waits are paced to a real 59.94 Hz clock. Vsync is off,
   because presenting must not hold the CPU baton for a whole frame.
+- **Music:** `src/atrac_codec.cpp` adapts the ATRAC3/ATRAC3plus decoders in
+  `third_party/at3_standalone` (FFmpeg's, as packaged by PPSSPP) to the
+  runtime's codec interface, converting their float output to s16.
 - **Audio:** each of the PSP's 8 output channels feeds its own SDL audio stream
   on one device. A channel that queues more than ¼ s is cleared, so latency
   can't build up.
@@ -358,6 +366,8 @@ bomberman-recomp/
 ├── setup.cmd              # the same, for Windows
 ├── cmake-mingw64.cmake    # toolchain file for Windows cross-builds
 ├── src/main.c             # SDL 3 frontend: window, input, audio, main loop, headless mode
+├── src/atrac_codec.cpp    # plugs the ATRAC decoder into psprecomp
+├── third_party/at3_standalone/  # ATRAC3/ATRAC3plus decoder (FFmpeg via PPSSPP), LGPL 2.1+
 ├── android/               # Gradle project (SDL's Android glue + BombermanActivity)
 ├── psprecomp/             # vendored: recompiler + runtime (see below)
 ├── data/                  # (generated, ignored) disc files, boot.img, files.txt, saves
@@ -365,12 +375,12 @@ bomberman-recomp/
 ```
 
 `psprecomp/` is a plain copy of commit
-[`3ce0795`](https://github.com/rjovieira/psprecomp/commit/3ce079533b9289abffab88b087a487911b3deb82)
+[`0ad0a57`](https://github.com/rjovieira/psprecomp/commit/0ad0a5758db113ab0c198ad36a1665c030bece23)
 on the `bomberman` branch of
 [rjovieira/psprecomp](https://github.com/rjovieira/psprecomp), a fork of
 [sp00nznet/psprecomp](https://github.com/sp00nznet/psprecomp). That branch adds
-the firmware calls and fixes this game needed: savedata, zlib, ATRAC stubs, GPU
-skinning, the MinGW thread-local fix, and others.
+the firmware calls and fixes this game needed: savedata, zlib, the ATRAC
+framework, GPU skinning and culling, the MinGW thread-local fix, and others.
 
 It is vendored rather than a submodule because this repository uses SHA-256
 object IDs, and Git can't link a SHA-1 repository into a SHA-256 one. To
@@ -424,12 +434,13 @@ cmake --build build-tests -j && ctest --test-dir build-tests
 
 ## Known issues
 
-- **No music.** The background music is ATRAC3+, which is decoded as silence
-  for now. Sound effects work.
 - **No opening movie.** MPEG playback (`scePsmf`/`sceMpeg`) is not
   implemented, so the game skips it.
-- **World-map planets look tangled.** Back-face culling is not implemented in
-  the software GPU yet. Fog, stencil and colour masks are also missing.
+- **World-map planets look tangled.** The cause isn't found yet: it isn't
+  culling, skinning or texture mapping. Fog, stencil and colour masks are also
+  not implemented, though nothing visibly depends on them so far.
+- **Music streaming** isn't implemented: every track the game has used so far
+  is loaded whole, which works. A game that streams would play silence.
 - **Multiplayer** (ad hoc Wi-Fi) is not available. The game is told that
   networking is absent.
 - **Windows** has only been run under Wine. Reports from real hardware are
@@ -458,7 +469,12 @@ either company. Use it only with a game you legally own.
 
 ## License and credits
 
-- This repository: [MIT](LICENSE).
+- This repository: [MIT](LICENSE), except `third_party/at3_standalone/`.
+- [at3_standalone](third_party/at3_standalone/README.md): FFmpeg's ATRAC3 and
+  ATRAC3plus decoders (Maxim Poliakovski and other FFmpeg authors), as
+  extracted by PPSSPP: **LGPL 2.1 or later**. Binaries link it statically; to
+  meet the LGPL when you distribute them, also offer this repository's source
+  (or the object files), so users can relink with a modified decoder.
 - [psprecomp](https://github.com/sp00nznet/psprecomp) by sp00nznet and
   contributors: MIT.
 - [SDL 3](https://libsdl.org): zlib licence. The Android Java glue in
