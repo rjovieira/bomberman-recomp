@@ -1,0 +1,6 @@
+build*/
+gen/
+data/
+*.ppm
+*.log
+*.bmp
