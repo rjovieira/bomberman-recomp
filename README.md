@@ -63,12 +63,24 @@ cmake --build build -j
 ./build/bomberman
 ```
 
+On Windows, from a "Developer Command Prompt for VS":
+
+```bat
+git clone https://github.com/rjovieira/bomberman-recomp.git
+cd bomberman-recomp
+setup.cmd "C:\path\to\Bomberman (Europe) (En,Fr,De,Es,It).iso"
+cmake -S . -B build
+cmake --build build --config Release
+build\Release\bomberman.exe data
+```
+
 ## Requirements
 
 | Needed for       | What                                                                   |
 |------------------|------------------------------------------------------------------------|
 | Everything       | Git, CMake ≥ 3.16, a C11 compiler (Clang, GCC or MSVC)                 |
-| `setup.sh`       | A POSIX shell with `dd` and `find` (macOS, Linux, WSL or Git Bash)     |
+| `setup.sh`       | A POSIX shell with `dd` and `find` (macOS, Linux, WSL)                 |
+| `setup.cmd`      | Windows 10 or 11 (uses the built-in Windows PowerShell)                |
 | SDL 3            | Used if installed (3.4 or later); otherwise CMake downloads SDL 3.4.22 and builds it |
 | Android          | Android SDK (platform 35), NDK 28.2.13676358, JDK 17 or newer          |
 
@@ -90,10 +102,15 @@ work** with this repository's addresses.
 ## 1. Preparing the game data
 
 ```sh
-./setup.sh "/path/to/Bomberman (Europe) (En,Fr,De,Es,It).iso"
+./setup.sh "/path/to/Bomberman (Europe) (En,Fr,De,Es,It).iso"     # macOS, Linux, WSL
 ```
 
-This runs once, on macOS, Linux or WSL, and does four things:
+```bat
+rem Windows
+setup.cmd "C:\path\to\Bomberman (Europe) (En,Fr,De,Es,It).iso"
+```
+
+Both scripts do the same four things, once:
 
 1. Builds the `allegrexrecomp` tool from the vendored `psprecomp/`.
 2. Copies every file off the disc into `data/disc/`.
@@ -104,7 +121,11 @@ This runs once, on macOS, Linux or WSL, and does four things:
 `BOOT.BIN` on this disc is unencrypted, so **no keys or firmware are needed**.
 
 `data/` and `gen/` serve every platform, so you can copy them to another
-machine instead of running `setup.sh` again. Both are git-ignored.
+machine instead of running the setup again. Both are git-ignored. (On
+Windows, `gen/` gets CRLF line endings; otherwise the output is identical.)
+
+`setup.cmd` needs CMake and a C compiler on `PATH`: run it from a "Developer
+Command Prompt for VS", or from a shell where MinGW's `gcc` is reachable.
 
 ## 2. Building
 
@@ -334,6 +355,7 @@ The runtime provides what the game expects from the PSP:
 bomberman-recomp/
 ├── CMakeLists.txt         # builds the game; fetches SDL 3 if needed; Android/Windows specifics
 ├── setup.sh               # ISO → data/ (disc files, boot.img) + gen/ (recompiled C)
+├── setup.cmd              # the same, for Windows
 ├── cmake-mingw64.cmake    # toolchain file for Windows cross-builds
 ├── src/main.c             # SDL 3 frontend: window, input, audio, main loop, headless mode
 ├── android/               # Gradle project (SDL's Android glue + BombermanActivity)
@@ -392,7 +414,8 @@ cmake --build build-tests -j && ctest --test-dir build-tests
 
 | Symptom                                           | Cause / fix                                                     |
 |---------------------------------------------------|------------------------------------------------------------------|
-| `cannot open …/boot.img -- run setup.sh`          | Run `setup.sh`, or pass the data directory as the first argument |
+| `cannot open …/boot.img -- run setup.sh`          | Run `setup.sh` (or `setup.cmd`), or pass the data directory as the first argument |
+| `setup.cmd`: `'cmake' is not recognized`          | Run it from a Visual Studio Developer Command Prompt, or add CMake to `PATH` |
 | Build runs out of memory or takes very long       | The generated C is large: use `-j2` or `-j4`, and build `Release` |
 | Game is very slow                                 | You built `Debug`. Rebuild with `-DCMAKE_BUILD_TYPE=Release`     |
 | Windows: `SDL3.dll was not found`                 | Keep `SDL3.dll` beside `bomberman.exe`                           |
